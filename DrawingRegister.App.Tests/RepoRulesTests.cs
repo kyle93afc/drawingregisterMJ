@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -49,6 +50,21 @@ public class RepoRulesTests
         Assert.True(bad.Count == 0,
             "Name each Window file after its x:Class; modal dialogs end in Dialog, other windows in Window: " +
             string.Join(", ", bad));
+    }
+
+    [Fact]
+    public void Gitignore_does_not_hide_new_source_files()
+    {
+        var git = new ProcessStartInfo("git") { WorkingDirectory = FindRepoRoot(), RedirectStandardOutput = true };
+        foreach (var arg in new[] { "check-ignore", "--no-index", "-v", "DrawingRegister.App/Models/New.cs",
+                     "DrawingRegister.App/NewDialog.xaml", "DrawingRegister.App.Tests/NewTests.cs", "tools/release/New.ps1" })
+            git.ArgumentList.Add(arg);
+        using var process = Process.Start(git)!;
+        var hidden = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+
+        Assert.True(hidden.Length == 0,
+            $"A .gitignore rule hides new source files, so they never get committed. Narrow the rule or add a !negation:\n{hidden}");
     }
 
     private static IEnumerable<string> AppFiles(string pattern) =>
