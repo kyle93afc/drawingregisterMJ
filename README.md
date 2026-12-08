@@ -17,11 +17,6 @@ A WPF application for managing and tracking engineering drawings and documents w
 - .NET 8.0
 - Visual Studio 2022 or later
 
-## Dependencies
-
-- PDFsharp-MigraDoc-GDI (v1.50.5147)
-- System.Text.Encoding.CodePages (v8.0.0)
-
 ## Setup
 
 1. Clone the repository

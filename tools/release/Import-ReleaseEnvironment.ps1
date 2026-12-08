@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Path = (Join-Path $PSScriptRoot '../../../.env.local')
+    [string]$Path = (Join-Path $PSScriptRoot '../../.env.local')
 )
 
 $ErrorActionPreference = 'Stop'

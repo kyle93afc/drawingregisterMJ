@@ -214,14 +214,14 @@ public class ProjectManager : INotifyPropertyChanged
             var legacyData = LoadLegacyStaticFields(storageFile);
             if (legacyData != null && !string.IsNullOrEmpty(legacyData.ProjectNumber))
             {
-                Console.WriteLine("\n=== Migrating static fields from project_data.json to project_info.json ===");
+                Debug.WriteLine("\n=== Migrating static fields from project_data.json to project_info.json ===");
                 _projectInfo.ProjectNumber = legacyData.ProjectNumber;
                 _projectInfo.ProjectName = legacyData.ProjectName;
                 _projectInfo.Discipline = legacyData.Discipline;
                 _projectInfo.RegisterNumber = legacyData.RegisterNumber;
                 _projectInfo.ClientNumber = legacyData.ClientNumber;
                 _projectInfo.Save(folderPath);
-                Console.WriteLine($"Migrated: {_projectInfo.ProjectNumber} - {_projectInfo.ProjectName}");
+                Debug.WriteLine($"Migrated: {_projectInfo.ProjectNumber} - {_projectInfo.ProjectName}");
             }
         }
 
@@ -248,13 +248,13 @@ public class ProjectManager : INotifyPropertyChanged
                 Organization = OrganizationRegistry.GetById(AppSettings.Current.DefaultOrganizationId);
             }
 
-            Console.WriteLine($"\n=== Loaded project info: {ProjectNumber} - {ProjectName} - {Discipline} (RevisionScheme={RevisionScheme}, Org={Organization.ShortName}) ===");
+            Debug.WriteLine($"\n=== Loaded project info: {ProjectNumber} - {ProjectName} - {Discipline} (RevisionScheme={RevisionScheme}, Org={Organization.ShortName}) ===");
         }
 
         // Rescans merge into recorded history; absence from a folder is not deletion of an issue.
         if (_currentStorage != null && _currentStorage.Documents != null)
         {
-            Console.WriteLine($"\n=== Loading Documents From Storage (Count: {_currentStorage.Documents.Count}) ===");
+            Debug.WriteLine($"\n=== Loading Documents From Storage (Count: {_currentStorage.Documents.Count}) ===");
             foreach (var docStorageInfo in _currentStorage.Documents)
             {
                 // Avoid re-adding if it's somehow still in Documents (should only happen if logic elsewhere is flawed)
@@ -311,7 +311,7 @@ public class ProjectManager : INotifyPropertyChanged
         var processedFolders = _currentStorage != null && _currentStorage.Projects != null
             ? new HashSet<string>(_currentStorage.Projects.Select(p => p.FolderPath), StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        Console.WriteLine($"Found {processedFolders.Count} previously processed folders (based on current storage state)");
+        Debug.WriteLine($"Found {processedFolders.Count} previously processed folders (based on current storage state)");
 
 
         // Scan for new files
@@ -323,14 +323,14 @@ public class ProjectManager : INotifyPropertyChanged
             directoriesToScan = allSubDirectories.Contains(specificFolderToRescanFullPath, StringComparer.OrdinalIgnoreCase)
                 ? new List<string> { specificFolderToRescanFullPath }
                 : new List<string>();
-            Console.WriteLine(directoriesToScan.Any() ? $"Targeting specific folder for rescan: {Path.GetFileName(specificFolderToRescanFullPath)}" : $"Specified folder for rescan not found or invalid: {specificFolderToRescanFullPath}. Skipping scan for this path.");
+            Debug.WriteLine(directoriesToScan.Any() ? $"Targeting specific folder for rescan: {Path.GetFileName(specificFolderToRescanFullPath)}" : $"Specified folder for rescan not found or invalid: {specificFolderToRescanFullPath}. Skipping scan for this path.");
         }
         else
         {
             directoriesToScan = allSubDirectories.ToList();
         }
 
-        Console.WriteLine($"\n=== Starting Directory Scan (Source: {(isSpecificRescan ? "Specific Rescan" : "All Eligible")}) ===");
+        Debug.WriteLine($"\n=== Starting Directory Scan (Source: {(isSpecificRescan ? "Specific Rescan" : "All Eligible")}) ===");
         // Filter directories that need processing - only process unprocessed folders
         var dateDirectories = directoriesToScan
             .Where(dir => 
@@ -342,72 +342,72 @@ public class ProjectManager : INotifyPropertyChanged
                 if (!isSpecificRescan && processedFolders.Contains(dir))
                 {
                     var folderName = Path.GetFileName(dir);
-                    Console.WriteLine($"⏩ Skipping previously processed directory: {folderName}");
+                    Debug.WriteLine($"⏩ Skipping previously processed directory: {folderName}");
                     OnFolderStatusUpdated?.Invoke(folderName, "Skipped");
                     return false;
                 }
                 
-                Console.WriteLine($"\n🔍 Scanning directory: {Path.GetFileName(dir)}");
+                Debug.WriteLine($"\n🔍 Scanning directory: {Path.GetFileName(dir)}");
                 // Remove any leading non-digit characters and handle underscore/dash separators
                 var dirNameForLog = Path.GetFileName(dir);
                 var dirNameToParse = Path.GetFileName(dir).Replace("_", "-").Trim();
-                Console.WriteLine($"  Normalized name for parsing: {dirNameToParse}");
+                Debug.WriteLine($"  Normalized name for parsing: {dirNameToParse}");
                 
                 var dateMatch = Regex.Match(dirNameToParse, @"(\d{8})");
                 if (dateMatch.Success)
                 {
                     var potentialDate = dateMatch.Groups[1].Value;
-                    Console.WriteLine($"  ✅ Found date match: {potentialDate}");
+                    Debug.WriteLine($"  ✅ Found date match: {potentialDate}");
                     
                     if (DateTime.TryParseExact(potentialDate, "yyyyMMdd", null, System.Globalization.DateTimeStyles.None, out var date))
                     {
-                        Console.WriteLine($"  ✅ Valid date folder: {dirNameForLog} (parsed {date:yyyy-MM-dd})");
+                        Debug.WriteLine($"  ✅ Valid date folder: {dirNameForLog} (parsed {date:yyyy-MM-dd})");
                         OnFolderStatusUpdated?.Invoke(dirNameForLog, "Processed");
                         return true;
                     }
                     else
                     {
-                        Console.WriteLine($"  ❌ Failed parsing date from: {potentialDate}");
+                        Debug.WriteLine($"  ❌ Failed parsing date from: {potentialDate}");
                         OnFolderStatusUpdated?.Invoke(dirNameForLog, "Error");
                     }
                 }
                 else
                 {
-                    Console.WriteLine($"  ❌ No 8-digit date found in directory name: {dirNameToParse}");
+                    Debug.WriteLine($"  ❌ No 8-digit date found in directory name: {dirNameToParse}");
                 }
 
                 // Then try with common separators removed
                 var cleanName = new string(dirNameToParse.TakeWhile(char.IsDigit).ToArray());
-                Console.WriteLine($"  🧹 Cleaned name attempt: '{cleanName}'");
+                Debug.WriteLine($"  🧹 Cleaned name attempt: '{cleanName}'");
                 
                 if (cleanName.Length == 8 && DateTime.TryParseExact(cleanName, "yyyyMMdd", null, System.Globalization.DateTimeStyles.None, out var parsedDate))
                 {
-                    Console.WriteLine($"  ✅ Cleaned name valid: {parsedDate:yyyy-MM-dd}");
+                    Debug.WriteLine($"  ✅ Cleaned name valid: {parsedDate:yyyy-MM-dd}");
                     OnFolderStatusUpdated?.Invoke(Path.GetFileName(dir), "Processed");
                     return true;
                 }
                 
-                Console.WriteLine($"  ❌ Failed to parse date from directory: {Path.GetFileName(dir)}");
+                Debug.WriteLine($"  ❌ Failed to parse date from directory: {Path.GetFileName(dir)}");
                 OnFolderStatusUpdated?.Invoke(dirNameForLog, "Error");
                 return false;
             })
             .ToList();
 
-        Console.WriteLine($"\n=== Directory Processing Results ===");
-        Console.WriteLine($"Found {dateDirectories.Count} valid date directories:");
+        Debug.WriteLine($"\n=== Directory Processing Results ===");
+        Debug.WriteLine($"Found {dateDirectories.Count} valid date directories:");
         foreach (var dir in dateDirectories)
         {
-            Console.WriteLine($"✓ {Path.GetFileName(dir)}");
+            Debug.WriteLine($"✓ {Path.GetFileName(dir)}");
         }
         
         // Log directories that were skipped
         var skippedDirs = directoriesToScan.Except(dateDirectories).ToList();
         if (skippedDirs.Any())
         {
-            Console.WriteLine($"\nSkipped {skippedDirs.Count} directories:");
+            Debug.WriteLine($"\nSkipped {skippedDirs.Count} directories:");
             foreach (var dir in skippedDirs)
             {
-                Console.WriteLine($"❌ {Path.GetFileName(dir)}");
+                Debug.WriteLine($"❌ {Path.GetFileName(dir)}");
             }
         }
 
@@ -419,7 +419,7 @@ public class ProjectManager : INotifyPropertyChanged
             // subfolders at all and no prior scan.
             if (_currentStorage?.Projects?.Count > 0)
             {
-                Console.WriteLine("No new date folders found — all existing folders already processed.");
+                Debug.WriteLine("No new date folders found — all existing folders already processed.");
                 CompleteImport();
                 return importResult;
             }
@@ -434,12 +434,12 @@ public class ProjectManager : INotifyPropertyChanged
             .ToList();
 
         importResult.TotalPdfFiles = pdfFiles.Count;
-        Console.WriteLine($"\n=== PDF File Processing ===");
-        Console.WriteLine($"Found {pdfFiles.Count} PDF files in date directories");
+        Debug.WriteLine($"\n=== PDF File Processing ===");
+        Debug.WriteLine($"Found {pdfFiles.Count} PDF files in date directories");
 
         if (!pdfFiles.Any())
         {
-            Console.WriteLine("No PDF files found in any of the processed date folders.");
+            Debug.WriteLine("No PDF files found in any of the processed date folders.");
             CompleteImport();
             return importResult;
         }
@@ -797,12 +797,12 @@ public class ProjectManager : INotifyPropertyChanged
             if (hasSubLetterRevisions)
             {
                 RevisionScheme = RevisionScheme.SubLetterNumeric;
-                Console.WriteLine("\n=== Auto-detected sub-letter revision scheme (1A/1B → 1) ===");
+                Debug.WriteLine("\n=== Auto-detected sub-letter revision scheme (1A/1B → 1) ===");
             }
             else if (hasNumericRevisions && !hasLetterPrefixedRevisions)
             {
                 RevisionScheme = RevisionScheme.Numeric;
-                Console.WriteLine("\n=== Auto-detected numeric revision scheme (SSEN-style) ===");
+                Debug.WriteLine("\n=== Auto-detected numeric revision scheme (SSEN-style) ===");
             }
         }
 
@@ -1027,39 +1027,39 @@ public class ProjectManager : INotifyPropertyChanged
     private string DeterminePurpose(string filePath)
     {
         var folder = Path.GetFileName(filePath)?.ToUpper() ?? "";
-        Console.WriteLine($"\n🔍 Determining purpose for folder: {folder}");
+        Debug.WriteLine($"\n🔍 Determining purpose for folder: {folder}");
         
         // First check for exact matches with folder names from 01-DRAWING ISSUES.txt
-        if (folder.Contains("WILL_REVIEW")) { Console.WriteLine("  ✓ Matched: WILL_REVIEW"); return "Review"; }
-        if (folder.Contains("DSC ISSUE")) { Console.WriteLine("  ✓ Matched: DSC ISSUE"); return "DSC"; }
-        if (folder.Contains("SETTING OUT")) { Console.WriteLine("  ✓ Matched: SETTING OUT"); return "Setting Out"; }
-        if (folder.Contains("STRUCTURES")) { Console.WriteLine("  ✓ Matched: STRUCTURES"); return "Structures"; }
-        if (folder.Contains("TENDER_ISSUE") || folder.Contains("TENDER ISSUE") || folder.Contains("TENDER-ISSUE")) { Console.WriteLine("  ✓ Matched: TENDER ISSUE"); return "Tender"; }
-        if (folder.Contains("WARRANT-ISSUE") || folder.Contains("WARRANT ISSUE") || folder.Contains("WARRANT_ISSUE")) { Console.WriteLine("  ✓ Matched: WARRANT ISSUE"); return "Warrant"; }
-        if (folder.Contains("TENDER_ISSUE_CIVIL") || folder.Contains("TENDER ISSUE CIVIL")) { Console.WriteLine("  ✓ Matched: TENDER ISSUE CIVIL"); return "Tender Civil"; }
-        if (folder.Contains("WARRANT-ISSUE CIVIL") || folder.Contains("WARRANT ISSUE CIVIL")) { Console.WriteLine("  ✓ Matched: WARRANT ISSUE CIVIL"); return "Warrant Civil"; }
+        if (folder.Contains("WILL_REVIEW")) { Debug.WriteLine("  ✓ Matched: WILL_REVIEW"); return "Review"; }
+        if (folder.Contains("DSC ISSUE")) { Debug.WriteLine("  ✓ Matched: DSC ISSUE"); return "DSC"; }
+        if (folder.Contains("SETTING OUT")) { Debug.WriteLine("  ✓ Matched: SETTING OUT"); return "Setting Out"; }
+        if (folder.Contains("STRUCTURES")) { Debug.WriteLine("  ✓ Matched: STRUCTURES"); return "Structures"; }
+        if (folder.Contains("TENDER_ISSUE") || folder.Contains("TENDER ISSUE") || folder.Contains("TENDER-ISSUE")) { Debug.WriteLine("  ✓ Matched: TENDER ISSUE"); return "Tender"; }
+        if (folder.Contains("WARRANT-ISSUE") || folder.Contains("WARRANT ISSUE") || folder.Contains("WARRANT_ISSUE")) { Debug.WriteLine("  ✓ Matched: WARRANT ISSUE"); return "Warrant"; }
+        if (folder.Contains("TENDER_ISSUE_CIVIL") || folder.Contains("TENDER ISSUE CIVIL")) { Debug.WriteLine("  ✓ Matched: TENDER ISSUE CIVIL"); return "Tender Civil"; }
+        if (folder.Contains("WARRANT-ISSUE CIVIL") || folder.Contains("WARRANT ISSUE CIVIL")) { Debug.WriteLine("  ✓ Matched: WARRANT ISSUE CIVIL"); return "Warrant Civil"; }
         
         // Then check for partial matches
-        if (folder.Contains("WARRANT")) { Console.WriteLine("  ✓ Matched partial: WARRANT"); return "Warrant"; }
-        if (folder.Contains("DRAFT")) { Console.WriteLine("  ✓ Matched partial: DRAFT"); return "Draft"; }
-        if (folder.Contains("DSC")) { Console.WriteLine("  ✓ Matched partial: DSC"); return "DSC"; }
-        if (folder.Contains("RFI")) { Console.WriteLine("  ✓ Matched partial: RFI"); return "Information"; }
-        if (folder.Contains("INFORMATION")) { Console.WriteLine("  ✓ Matched partial: INFORMATION"); return "Information"; }
-        if (folder.Contains("CONSTRUCTION")) { Console.WriteLine("  ✓ Matched partial: CONSTRUCTION"); return "Construction"; }
-        if (folder.Contains("TENDER")) { Console.WriteLine("  ✓ Matched partial: TENDER"); return "Tender"; }
-        if (folder.Contains("PLANNING")) { Console.WriteLine("  ✓ Matched partial: PLANNING"); return "Planning"; }
-        if (folder.Contains("APPROVAL")) { Console.WriteLine("  ✓ Matched partial: APPROVAL"); return "Approval"; }
-        if (folder.Contains("FEASIBILITY")) { Console.WriteLine("  ✓ Matched partial: FEASIBILITY"); return "Feasibility"; }
+        if (folder.Contains("WARRANT")) { Debug.WriteLine("  ✓ Matched partial: WARRANT"); return "Warrant"; }
+        if (folder.Contains("DRAFT")) { Debug.WriteLine("  ✓ Matched partial: DRAFT"); return "Draft"; }
+        if (folder.Contains("DSC")) { Debug.WriteLine("  ✓ Matched partial: DSC"); return "DSC"; }
+        if (folder.Contains("RFI")) { Debug.WriteLine("  ✓ Matched partial: RFI"); return "Information"; }
+        if (folder.Contains("INFORMATION")) { Debug.WriteLine("  ✓ Matched partial: INFORMATION"); return "Information"; }
+        if (folder.Contains("CONSTRUCTION")) { Debug.WriteLine("  ✓ Matched partial: CONSTRUCTION"); return "Construction"; }
+        if (folder.Contains("TENDER")) { Debug.WriteLine("  ✓ Matched partial: TENDER"); return "Tender"; }
+        if (folder.Contains("PLANNING")) { Debug.WriteLine("  ✓ Matched partial: PLANNING"); return "Planning"; }
+        if (folder.Contains("APPROVAL")) { Debug.WriteLine("  ✓ Matched partial: APPROVAL"); return "Approval"; }
+        if (folder.Contains("FEASIBILITY")) { Debug.WriteLine("  ✓ Matched partial: FEASIBILITY"); return "Feasibility"; }
         
-        Console.WriteLine("  ❌ No specific purpose match found, checking context...");
+        Debug.WriteLine("  ❌ No specific purpose match found, checking context...");
         
         // If no specific purpose found in folder name, try to determine from context
-        if (folder.Contains("CONNECTION")) { Console.WriteLine("  ✓ Matched context: CONNECTION"); return "Information"; }
-        if (folder.Contains("COMMENTS")) { Console.WriteLine("  ✓ Matched context: COMMENTS"); return "Information"; }
-        if (folder.Contains("LOADS")) { Console.WriteLine("  ✓ Matched context: LOADS"); return "Information"; }
-        if (folder.Contains("REPLACEMENT")) { Console.WriteLine("  ✓ Matched context: REPLACEMENT"); return "Construction"; }
+        if (folder.Contains("CONNECTION")) { Debug.WriteLine("  ✓ Matched context: CONNECTION"); return "Information"; }
+        if (folder.Contains("COMMENTS")) { Debug.WriteLine("  ✓ Matched context: COMMENTS"); return "Information"; }
+        if (folder.Contains("LOADS")) { Debug.WriteLine("  ✓ Matched context: LOADS"); return "Information"; }
+        if (folder.Contains("REPLACEMENT")) { Debug.WriteLine("  ✓ Matched context: REPLACEMENT"); return "Construction"; }
         
-        Console.WriteLine("  ⚠️ No matches found, defaulting to Information");
+        Debug.WriteLine("  ⚠️ No matches found, defaulting to Information");
         return "Information"; // Default to Information
     }
 
