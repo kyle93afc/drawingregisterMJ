@@ -63,8 +63,9 @@ public class RepoRulesTests
         var hidden = process.StandardOutput.ReadToEnd();
         process.WaitForExit();
 
-        Assert.True(hidden.Length == 0,
-            $"A .gitignore rule hides new source files, so they never get committed. Narrow the rule or add a !negation:\n{hidden}");
+        Assert.True(process.ExitCode == 1,
+            $"git check-ignore exited {process.ExitCode} (1 means nothing is hidden; 128 means this is not a git checkout). " +
+            $"A .gitignore rule that hides new source files keeps them out of commits; narrow it or add a !negation:\n{hidden}");
     }
 
     private static IEnumerable<string> AppFiles(string pattern) =>
