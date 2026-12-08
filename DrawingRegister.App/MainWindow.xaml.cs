@@ -76,6 +76,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
         BindingOperations.EnableCollectionSynchronization(_project.Documents, _documentsCollectionLock);
 
         InitializeComponent();
+        Title = $"DOCUMENT AND DRAWING REGISTER v{UpdateService.CurrentVersion}";
         DataContext = this;
 
         // Bind UI elements to ProjectManager properties

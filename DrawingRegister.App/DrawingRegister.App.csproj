@@ -11,8 +11,6 @@
 
     <!-- Version and Assembly Info -->
     <Version>1.7.1</Version>
-    <AssemblyVersion>1.7.1.0</AssemblyVersion>
-    <FileVersion>1.7.1.0</FileVersion>
     <Product>Document and Drawing Register</Product>
     <Company>M+J Engineers</Company>
     <Copyright>Copyright (c) 2025 M+J Engineers</Copyright>

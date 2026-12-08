@@ -48,11 +48,6 @@ A WPF application for managing and tracking engineering drawings and documents w
 - .NET 8.0 SDK
 - Git (for version control)
 
-### Dependencies
-
-- PDFsharp-MigraDoc-GDI (v1.50.5147)
-- System.Text.Encoding.CodePages (v8.0.0)
-
 ### Building from Source
 
 1. Clone the repository:

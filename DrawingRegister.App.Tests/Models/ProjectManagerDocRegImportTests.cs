@@ -103,10 +103,13 @@ public sealed class ProjectManagerDocRegImportTests : IDisposable
         Assert.Equal("DOCREG-124379-20260422", pm.Documents[0].DocumentNumber);
     }
 
-    [Fact]
-    public void ImportDocuments_accepts_mixed_project_numbers_in_SER_issue_folder()
+    // A recorded Client No. must not switch the SER exception off (5 of 12 agent runs broke this).
+    [Theory]
+    [InlineData("")]
+    [InlineData("190540")]
+    public void ImportDocuments_accepts_mixed_project_numbers_in_SER_issue_folder(string clientNumber)
     {
-        PrimeProjectInfo("124400");
+        PrimeProjectInfo("124400", clientNumber);
         var dateFolder = Path.Combine(_basePath, "20260512-SER_DOC_REG");
         Directory.CreateDirectory(dateFolder);
 
