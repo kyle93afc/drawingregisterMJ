@@ -98,4 +98,3 @@ secrets.json
 # Local git worktrees
 .worktrees/
 .cursor/
-*.App

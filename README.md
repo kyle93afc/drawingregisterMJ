@@ -9,7 +9,7 @@ A WPF application for managing and tracking engineering drawings and documents w
   - Date-based filtering for document revisions
   - Search by document number, description, and metadata
   - Filter by discipline, package, and status
-- PDF report generation using PDFsharp
+- PDF report generation
 - Modern WPF interface with data grid visualization
 - Project metadata management
   - Discipline tracking
