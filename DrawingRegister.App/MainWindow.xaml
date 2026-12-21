@@ -295,7 +295,10 @@
                         <TextBlock Text="Report" Style="{StaticResource SectionLabel}" FontSize="11"/>
                         <ComboBox x:Name="ReportModeCombo" Width="110" Height="26" FontSize="12"
                                   SelectionChanged="ReportModeCombo_SelectionChanged">
-                            <ComboBoxItem Content="Transmittal" Tag="Transmittal"/>
+                            <ComboBoxItem Content="Transmittal" Tag="Transmittal"
+                                          ToolTip="One issue: choose its Issue Date, then click PDF Report."/>
+                            <ComboBoxItem Content="Register" Tag="Register"
+                                          ToolTip="The whole register: every drawing at its latest revision."/>
                             <ComboBoxItem Content="DocReg" Tag="DocReg"/>
                         </ComboBox>
                         <Button x:Name="DocRegFolderButton" Content="DocReg folder..."
@@ -311,6 +314,10 @@
                         <ComboBox x:Name="IssueDateFilter" Width="130" Height="26" FontSize="12" SelectionChanged="IssueDateFilter_SelectionChanged">
                             <ComboBoxItem Content="All Dates"/>
                         </ComboBox>
+                        <Button x:Name="ChangeIssueDateButton" Content="Change date..." Click="ChangeIssueDate_Click"
+                                Style="{StaticResource ToolbarButton}" Height="26" Margin="6,0,0,0" Padding="10,2" FontSize="12"
+                                IsEnabled="False"
+                                ToolTip="Move the selected issue to another date. Renames its folder and keeps its details and recipients."/>
                     </StackPanel>
 
                     <!-- Subfolder filter (conditional) -->
@@ -399,6 +406,17 @@
                     <Button x:Name="ViewDistributionButton" Content="View Distribution" Click="ViewDistribution_Click"
                             Height="26" Padding="10,3" FontSize="12" Style="{StaticResource GhostButton}" Margin="0,0,0,4"/>
                 </WrapPanel>
+
+                <!-- Register problems: shown only when the health check finds something to sort out. -->
+                <Border x:Name="HealthBanner" Visibility="Collapsed" Margin="0,4,0,0" Padding="10,5"
+                        CornerRadius="4" BorderThickness="1" BorderBrush="{StaticResource WarningBrush}" Background="#FFF8E6">
+                    <DockPanel>
+                        <Button x:Name="ReviewProblemsButton" DockPanel.Dock="Right" Content="Review and fix" Click="ReviewProblems_Click"
+                                Style="{StaticResource SecondaryButton}" Height="26" Padding="10,2" FontSize="12"/>
+                        <TextBlock x:Name="HealthBannerText" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{StaticResource Slate800Brush}" TextWrapping="Wrap"/>
+                    </DockPanel>
+                </Border>
 
                 <!-- Distribution Summary (shows when relevant) -->
                 <Border x:Name="DistributionSummaryBorder" Background="{StaticResource Slate50Brush}"

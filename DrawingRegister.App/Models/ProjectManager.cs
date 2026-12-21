@@ -812,6 +812,9 @@ public class ProjectManager : INotifyPropertyChanged
 
     private void CompleteImport()
     {
+        // Renamed folders would otherwise linger in the rescan list.
+        _currentStorage?.Projects.RemoveAll(p => !Directory.Exists(p.FolderPath));
+
         // Rebuild IssueDates from all documents currently in the collection
         IssueDates.Clear();
         var uniqueDatesFromDocs = Documents
@@ -878,6 +881,28 @@ public class ProjectManager : INotifyPropertyChanged
         {
             renamed[0].Value.FilePath = scanned.FilePath;
             return;
+        }
+
+        // The issue folder was renamed or re-dated in Explorer: move the issue, keeping
+        // its edited details and recipients, rather than adding a duplicate.
+        var moved = document.RevisionHistory.Where(r =>
+            string.Equals(r.Value.Revision, scanned.Revision, StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(r.Value.FilePath) &&
+            !Directory.Exists(Path.GetDirectoryName(r.Value.FilePath))).ToList();
+        if (moved.Count == 1)
+        {
+            var (oldKey, issue) = (moved[0].Key, moved[0].Value);
+            issue.FilePath = scanned.FilePath;
+            if (oldKey.Date == date.Date)
+                return;
+            document.RevisionHistory.Remove(oldKey);
+            if (document.DistributionCompanyIds.TryGetValue(oldKey.Date, out var recipients))
+            {
+                document.DistributionCompanyIds.TryAdd(date.Date, new List<string>(recipients));
+                if (!document.RevisionHistory.Keys.Any(k => k.Date == oldKey.Date))
+                    document.DistributionCompanyIds.Remove(oldKey.Date);
+            }
+            scanned = issue;
         }
 
         // Reuse persisted issue keys across documents. New issues get a free key,

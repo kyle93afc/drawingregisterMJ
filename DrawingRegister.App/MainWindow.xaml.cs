@@ -554,6 +554,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
             return;
 
         var selectedContent = selectedItem.Content.ToString();
+        ChangeIssueDateButton.IsEnabled = selectedContent != "All Dates";
 
         SubfolderFilterLabel.Visibility = Visibility.Collapsed;
         SubfolderFilterCombo.Visibility = Visibility.Collapsed;
@@ -664,21 +665,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
         }
     }
 
-    private string MapPurposeToPrefix(string purpose)
-    {
-        if (string.IsNullOrEmpty(purpose)) return null;
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            { "S", "S" }, { "Concept", "S" },
-            { "P", "P" }, { "Planning", "P" },
-            { "T", "T" }, { "Tender", "T" }, { "Tender Civil", "T" },
-            { "C", "C" }, { "Construction", "C" },
-            { "A", "A" }, { "Approval", "A" },
-            { "I", "I" }, { "Information", "I" },
-            { "W", "W" }, { "Warrant", "W" }, { "Warrant Civil", "W" },
-        };
-        return map.TryGetValue(purpose.Trim(), out var prefix) ? prefix : null;
-    }
+    private static string? MapPurposeToPrefix(string purpose) => IssueTransmittal.PurposeCode(purpose);
 
     private void UpdateIssueIndicators(string purpose, string method)
     {
@@ -1189,6 +1176,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
                 UpdateIssueDateFilterOptions();
                 UpdateRevisionColumns();
                 FilterDocuments();
+                RefreshHealthBanner();
 
                 var folderName = System.IO.Path.GetFileName(dialog.SelectedPath);
                 if (importResult.Warning is not null)
@@ -1280,6 +1268,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
 
             // Force grid to update
             DocumentGrid.Items.Refresh();
+            RefreshHealthBanner();
 
             var refreshMessage = $"Successfully refreshed {_project.Documents.Count} documents. ({importResult.SuccessfullyParsed} of {importResult.TotalPdfFiles} PDF filenames read)";
             if (importResult.Warning is not null)
@@ -1349,6 +1338,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
                 UpdateIssueDateFilterOptions();
                 UpdateRevisionColumns();
                 FilterDocuments();
+                RefreshHealthBanner();
 
                 var folderName = System.IO.Path.GetFileName(selectedFolder);
                 var message = $"Rescan of '{folderName}' complete. ({importResult.SuccessfullyParsed} of {importResult.TotalPdfFiles} PDF filenames read)";
@@ -1933,6 +1923,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
                 MessageBox.Show(this, "Scan a PDF folder before creating a report.", "No documents", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
+            if (reportMode == RegisterReportMode.Transmittal && !HasSelectedIssueDate())
+            {
+                MessageBox.Show(this, "A transmittal covers one issue. Choose its date in Issue Date, then click PDF Report again.\n\nTo print every drawing instead, set Report to Register.",
+                    "Choose the issue", MessageBoxButton.OK, MessageBoxImage.Information);
+                IssueDateFilter.IsDropDownOpen = true;
+                return;
+            }
             DateTime? selectedIssueDate = null;
             if (reportMode == RegisterReportMode.Transmittal &&
                 IssueDateFilter.SelectedItem is ComboBoxItem issueDateItem &&
@@ -1975,6 +1972,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
                 method = methodItem.Content.ToString();
             }
 
+            if (reportMode == RegisterReportMode.Transmittal && selectedIssueDate.HasValue)
+            {
+                reportDate = selectedIssueDate.Value;
+            }
+
             var request = new RegisterReportRequest(
                 Mode: reportMode,
                 ReportDate: reportDate,
@@ -2000,6 +2002,20 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
                 FileName = RegisterReportGenerator.GetSuggestedFileName(request)
             };
 
+            // A transmittal belongs in its issue folder; open there when the issue has one.
+            var issueFolders = selectedIssueDate is { } issueDay
+                ? documents.SelectMany(d => d.RevisionHistory)
+                    .Where(r => r.Key.Date == issueDay.Date && !string.IsNullOrEmpty(r.Value.FilePath))
+                    .Select(r => Path.GetDirectoryName(r.Value.FilePath))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList()
+                : new List<string?>();
+            var issueFolder = selectedSubfolderPath ?? (issueFolders.Count == 1 ? issueFolders[0] : null);
+            if (Directory.Exists(issueFolder))
+            {
+                saveDialog.InitialDirectory = issueFolder;
+            }
+
             if (saveDialog.ShowDialog() == true)
             {
                 try
@@ -2011,6 +2027,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
                         : $"The selected PDF was open in another program, so the report was saved as:\n{result.ActualFilePath}";
 
                     MessageBox.Show(this, saveMessage, "Success", MessageBoxButton.OK, MessageBoxImage.Information);
+                    RefreshHealthBanner();
 
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
                     {
@@ -2031,6 +2048,106 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
         {
             MessageBox.Show($"Error generating PDF: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private async void RefreshHealthBanner()
+    {
+        try
+        {
+            if (_project.Documents.Count == 0)
+            {
+                HealthBanner.Visibility = Visibility.Collapsed;
+                return;
+            }
+            var problems = await Task.Run(() => RegisterHealth.Check(_project, DateTime.Today));
+            HealthBannerText.Text = problems.Count == 1
+                ? $"⚠ 1 register problem: {problems[0].Message}"
+                : $"⚠ {problems.Count} register problems need attention.";
+            HealthBanner.Visibility = problems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Register health check failed");
+        }
+    }
+
+    private void ReviewProblems_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new RegisterHealthDialog(_project) { Owner = this };
+        if (dialog.ShowDialog() == true)
+        {
+            UpdateIssueDateFilterOptions();
+            UpdateRevisionColumns();
+            FilterDocuments();
+            DocumentGrid.Items.Refresh();
+        }
+        RefreshHealthBanner();
+    }
+
+    private async void ChangeIssueDate_Click(object sender, RoutedEventArgs e)
+    {
+        if (IssueDateFilter.SelectedItem is not ComboBoxItem dateItem ||
+            !DateTime.TryParseExact(dateItem.Content?.ToString(), "dd/MM/yyyy", null, System.Globalization.DateTimeStyles.None, out var issueDate))
+        {
+            return;
+        }
+
+        var folder = SubfolderFilterCombo.Visibility == Visibility.Visible &&
+            SubfolderFilterCombo.SelectedItem is ComboBoxItem { Tag: string tag } && tag != "ALL" ? tag : null;
+        var folders = folder != null ? new[] { folder } : IssueTransmittal.IssueFolders(_project, issueDate);
+        var dialog = new ChangeIssueDateDialog(issueDate, folders) { Owner = this };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var newDate = dialog.NewDate;
+        IReadOnlyList<string> renamed;
+        try
+        {
+            using (SuspendDocumentUpdates())
+            {
+                renamed = await Task.Run(() => IssueDateChange.Apply(_project, issueDate, newDate, folder));
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            MessageBox.Show(this, ex.Message, "Issue date not changed", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Changing issue date failed");
+            MessageBox.Show(this, $"The issue date could not be changed.\n\n{ex.Message}", "Issue date not changed", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        UpdateIssueDateFilterOptions();
+        UpdateRevisionColumns();
+        IssueDateFilter.SelectedItem = IssueDateFilter.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(i => i.Content?.ToString() == newDate.ToString("dd/MM/yyyy"));
+        FilterDocuments();
+        RefreshHealthBanner();
+
+        if (MessageBox.Show(this, $"The issue is now dated {newDate:dd/MM/yyyy} and its folder renamed.\n\nCreate its transmittal now?",
+                "Issue date changed", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (var issueFolder in renamed)
+            {
+                var result = IssueTransmittal.Create(_project, newDate, issueFolder);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = result.ActualFilePath, UseShellExecute = true });
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Creating transmittal after date change failed");
+            MessageBox.Show(this, $"The date was changed, but the transmittal could not be created.\n\n{ex.Message}\n\nUse PDF Report to create it.",
+                "Transmittal not created", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        RefreshHealthBanner();
     }
 
     private void ReportModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -2078,18 +2195,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
         }
     }
 
-    private RegisterReportMode GetSelectedPdfReportMode()
-    {
-        if (ReportModeCombo.SelectedItem is ComboBoxItem modeItem &&
-            string.Equals(modeItem.Tag?.ToString(), "DocReg", StringComparison.OrdinalIgnoreCase))
+    private RegisterReportMode GetSelectedPdfReportMode() =>
+        (ReportModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() switch
         {
-            return RegisterReportMode.DocReg;
-        }
-
-        return HasSelectedIssueDate()
-            ? RegisterReportMode.Transmittal
-            : RegisterReportMode.Register;
-    }
+            "DocReg" => RegisterReportMode.DocReg,
+            "Register" => RegisterReportMode.Register,
+            _ => RegisterReportMode.Transmittal
+        };
 
     private bool HasSelectedIssueDate()
     {
@@ -2115,6 +2227,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
             // Refresh the UI
             DocumentGrid.Items.Refresh();
         }
+        RefreshHealthBanner();
     }
 
     private void ViewDistribution_Click(object sender, RoutedEventArgs e)
@@ -2243,56 +2356,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
         Dispose();
     }
 
-    private string GetDistributionTextForPdf(DateTime selectedDate, string? selectedSubfolderPath)
-    {
-        // Get all documents distributed on this date
-        var docsForDate = _project.Documents
-            .Where(d => d.DistributionCompanyIds.ContainsKey(selectedDate))
-            .ToList();
-        
-        // Further filter by subfolder if applicable
-        if (!string.IsNullOrEmpty(selectedSubfolderPath))
-        {
-            docsForDate = docsForDate.Where(d => d.RevisionHistory.Any(r => 
-                r.Key.Date == selectedDate.Date &&
-                !string.IsNullOrEmpty(r.Value.FilePath) && 
-                string.Equals(Path.GetDirectoryName(r.Value.FilePath), selectedSubfolderPath, StringComparison.OrdinalIgnoreCase)
-            )).ToList();
-        }
-        
-        if (!docsForDate.Any())
-        {
-            return "No recipients selected for this specific issue/subfolder";
-        }
-        
-        // Get all company IDs that received documents on this date
-        var allCompanyIds = docsForDate
-            .SelectMany(d => d.DistributionCompanyIds.TryGetValue(selectedDate, out var ids) ? ids : new List<string>())
-            .Distinct()
-            .ToList();
-        
-        // Get the actual company objects
-        var companies = allCompanyIds
-            .Select(id => _project.DistributionManager.Companies.FirstOrDefault(c => c.Id == id))
-            .Where(c => c != null)
-            .ToList();
-        
-        // Group companies by category
-        var companiesByCategory = companies
-            .GroupBy(c => c.Category)
-            .OrderBy(g => g.Key)
-            .ToList();
-        
-        // Format the distribution information text
-        var distributionText = new System.Text.StringBuilder();
-        
-        foreach (var categoryGroup in companiesByCategory)
-        {
-            distributionText.AppendLine($"{categoryGroup.Key}: {string.Join(", ", categoryGroup.Select(c => c.Name))}");
-        }
-        
-        return distributionText.ToString().TrimEnd();
-    }
+    private string GetDistributionTextForPdf(DateTime selectedDate, string? selectedSubfolderPath) =>
+        IssueTransmittal.DistributionText(_project, selectedDate, selectedSubfolderPath);
 
     private void DocumentGrid_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {

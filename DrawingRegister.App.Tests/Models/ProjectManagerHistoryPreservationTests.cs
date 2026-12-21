@@ -120,6 +120,52 @@ public sealed class ProjectManagerHistoryPreservationTests : IDisposable
             Assert.EndsWith("RENAMED PLAN.pdf", loaded.RevisionHistory[legacyKey].FilePath);
     }
 
+    // Users fix an issue date or a typo by renaming the issue folder in Explorer.
+    // The rescan must move that issue, not add a second, recipient-less copy.
+    [Theory]
+    [InlineData("20260424-ISSUE SEPTIC TANK")]
+    [InlineData("20260427-ISSUE")]
+    public void Renamed_issue_folder_moves_the_issue_instead_of_duplicating_it(string renamedFolder)
+    {
+        var project = Path.Combine(_root, "project");
+        CreateProject(project);
+        var file = CreateDrawing(project, "20260424-ISSUE", Drawing);
+        const string section = "124379-M+J-V1-XX-DR-S-16-02-T01-SECTION.pdf";
+        CreateDrawing(project, "20260424-ISSUE", section);
+        var manager = new ProjectManager();
+        manager.ImportDocuments(project);
+        foreach (var document in manager.Documents)
+        {
+            var issue = Assert.Single(document.RevisionHistory);
+            issue.Value.Purpose = "C";
+            issue.Value.IssuedBy = "QA";
+            document.SetCompanyDistributions(new() { "recipient-1" }, issue.Key);
+        }
+        manager.SaveProjectData();
+        Directory.Move(Path.GetDirectoryName(file)!, Path.Combine(project, renamedFolder));
+
+        var reopened = new ProjectManager();
+        reopened.ImportDocuments(project);
+
+        var date = DateTime.ParseExact(renamedFolder[..8], "yyyyMMdd", null);
+        Assert.Equal(2, reopened.Documents.Count);
+        foreach (var document in reopened.Documents)
+        {
+            var moved = Assert.Single(document.RevisionHistory);
+            Assert.Equal(date, moved.Key.Date);
+            Assert.StartsWith(Path.Combine(project, renamedFolder) + Path.DirectorySeparatorChar, moved.Value.FilePath);
+            Assert.Equal("C", moved.Value.Purpose);
+            Assert.Equal("QA", moved.Value.IssuedBy);
+            var recipients = Assert.Single(document.DistributionCompanyIds);
+            Assert.Equal(date, recipients.Key);
+            Assert.Equal(new[] { "recipient-1" }, recipients.Value);
+        }
+        Assert.Single(reopened.Documents.Select(d => d.RevisionHistory.Keys.Single()).Distinct());
+        Assert.Equal(new[] { date }, reopened.IssueDates);
+        Assert.All(ProjectStorage.Load(Path.Combine(project, "project_data.json")).Projects,
+            p => Assert.True(Directory.Exists(p.FolderPath), $"stale folder {p.FolderPath}"));
+    }
+
     [Fact]
     public void Copy_rebases_missing_internal_paths_but_keeps_external_references()
     {
