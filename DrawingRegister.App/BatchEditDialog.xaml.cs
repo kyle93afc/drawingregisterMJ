@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using DrawingRegister.App.Models;
+using DrawingRegister.App.Services;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows.Data;
@@ -21,7 +22,8 @@ namespace DrawingRegister.App
         private Dictionary<DateTime, Dictionary<string, List<DocumentMetadata>>> _dateAndFolderDocuments = new();
         private ObservableCollection<DistributionCompanyViewModel> _distributionCompanies = new();
         private DateTime _selectedIssueDate;
-        public BatchEditDialog(ProjectManager project)
+        public int UpdatedCount { get; private set; }
+        public BatchEditDialog(ProjectManager project, DateTime? issueDate = null)
         {
             try
             {
@@ -39,6 +41,11 @@ namespace DrawingRegister.App
 
                 // Set initial filtered documents
                 UpdateFilteredDocuments();
+
+                // Open on the issue picked in the main window, not just the newest one.
+                if (issueDate is DateTime wanted && IssueDateCombo.Items.OfType<ComboBoxItem>()
+                        .FirstOrDefault(i => i.Tag is DateTime d && d.Date == wanted.Date) is { } wantedItem)
+                    IssueDateCombo.SelectedItem = wantedItem;
 
                 // Set default visibility
                 DateSelectionPanel.Visibility = Visibility.Visible;
@@ -853,6 +860,7 @@ namespace DrawingRegister.App
                 
                 // Try to detect common values
                 DetectCommonValues();
+                TickRecipients();
             }
             catch (Exception ex)
             {
@@ -862,6 +870,36 @@ namespace DrawingRegister.App
             }
         }
         
+        private DateTime? CurrentIssueDate()
+        {
+            if (FilterByDate?.IsChecked == true)
+                return (IssueDateCombo?.SelectedItem as ComboBoxItem)?.Tag is DateTime d ? d.Date : null;
+            if (FilterByDateAndFolder?.IsChecked == true)
+                return (DateAndFolderDateCombo?.SelectedItem as ComboBoxItem)?.Tag is DateTime d2 ? d2.Date : null;
+            var latest = _filteredDocuments.SelectMany(d => d.RevisionHistory.Keys).DefaultIfEmpty().Max();
+            return latest == default ? null : latest.Date;
+        }
+
+        // Pre-tick who the issue went to, or who the last issue went to, so nobody has to remember.
+        private void TickRecipients()
+        {
+            if (RecipientsHint == null)
+                return;
+            var date = CurrentIssueDate();
+            IReadOnlyList<string> ids = Array.Empty<string>();
+            DateTime? copiedFrom = null;
+            if (date.HasValue)
+                (ids, copiedFrom) = IssueRecipients.Suggest(_project, date.Value);
+            foreach (var company in _distributionCompanies)
+                company.IsSelected = ids.Contains(company.Id);
+
+            RecipientsHint.Text = _distributionCompanies.Count == 0
+                ? "No companies yet. Add them with Distribution on the main toolbar."
+                : !_distributionCompanies.Any(c => c.IsSelected) ? "Tick the companies this issue went to."
+                : copiedFrom is DateTime from ? $"Ticked the same as the {from:dd/MM/yyyy} issue. Untick anyone this one didn't go to."
+                : "Ticked: who this issue went to.";
+        }
+
         private void DetectCommonValues()
         {
             try
@@ -1002,9 +1040,15 @@ namespace DrawingRegister.App
                     issuedBy = IssuedByTextBox.Text.Trim().ToUpper();
                 }
 
-                if (purpose == null && method == null && issuedBy == null)
+                // Get selected companies
+                var selectedCompanyIds = _distributionCompanies
+                    .Where(c => c.IsSelected)
+                    .Select(c => c.Id)
+                    .ToList();
+
+                if (purpose == null && method == null && issuedBy == null && selectedCompanyIds.Count == 0)
                 {
-                    System.Windows.MessageBox.Show("Please select at least one property to update.", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    System.Windows.MessageBox.Show("Tick Update beside a property, or tick a company, to change something.", "Nothing to change", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
                 
@@ -1023,12 +1067,6 @@ namespace DrawingRegister.App
                         selectedDate = parsedDate.Date;
                     }
                 }
-                
-                // Get selected companies
-                var selectedCompanyIds = _distributionCompanies
-                    .Where(c => c.IsSelected)
-                    .Select(c => c.Id)
-                    .ToList();
                 
                 foreach (var doc in _filteredDocuments)
                 {
@@ -1112,8 +1150,7 @@ namespace DrawingRegister.App
                         }
                     }
 
-                    // Update distribution if any companies are selected
-                    if (selectedCompanyIds.Any())
+                    // The ticks start as the recorded recipients, so write them back; unticking everyone clears them.
                     {
                         DateTime distributionTargetDate;
 
@@ -1144,7 +1181,11 @@ namespace DrawingRegister.App
                                 distributionTargetDate = _selectedIssueDate;
                             }
                         }
-                        doc.SetCompanyDistributions(selectedCompanyIds, distributionTargetDate);
+                        if (selectedCompanyIds.Any() || doc.DistributionCompanyIds.ContainsKey(distributionTargetDate.Date))
+                        {
+                            doc.SetCompanyDistributions(selectedCompanyIds, distributionTargetDate);
+                            docUpdated = true;
+                        }
                     }
                     
                     if (docUpdated)
@@ -1154,7 +1195,7 @@ namespace DrawingRegister.App
                 // Save changes
                 _project.SaveProjectData();
                 
-                System.Windows.MessageBox.Show($"Successfully updated {updatedCount} documents.", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
+                UpdatedCount = updatedCount;
                 DialogResult = true;
             }
             catch (Exception ex)

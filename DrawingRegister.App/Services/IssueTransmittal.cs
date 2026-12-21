@@ -59,12 +59,13 @@ public static class IssueTransmittal
             .Select(g => $"{g.Key}: {string.Join(", ", g.Select(c => c.Name))}"));
     }
 
-    public static bool HasTransmittal(string folder, DateTime issueDate) =>
+    public static bool HasTransmittal(string folder, DateTime issueDate, DateTime? madeSince = null) =>
         Directory.Exists(folder) && Directory.GetFiles(folder, "Transmittal_*.pdf").Any(file =>
         {
             // ponytail: a transmittal dated before the issue was made for an earlier date of it.
             var date = Regex.Match(Path.GetFileName(file), @"_(\d{8})");
-            return date.Success && string.CompareOrdinal(date.Groups[1].Value, issueDate.ToString("yyyyMMdd")) >= 0;
+            return date.Success && string.CompareOrdinal(date.Groups[1].Value, issueDate.ToString("yyyyMMdd")) >= 0
+                && (madeSince == null || File.GetLastWriteTime(file) >= madeSince);
         });
 
     public static RegisterReportResult Create(ProjectManager project, DateTime issueDate, string folder)

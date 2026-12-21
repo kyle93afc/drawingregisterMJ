@@ -79,6 +79,7 @@ public static class UiE2E
         pm.ImportDocuments(project);
         var contractor = new DistributionCompany { Name = "DEMO CONTRACTOR LTD", Category = "Contractor" };
         pm.DistributionManager.AddCompany(contractor);
+        pm.DistributionManager.AddCompany(new DistributionCompany { Name = "DEMO COUNCIL", Category = "Council" });
         foreach (var document in pm.Documents)
         foreach (var issue in document.RevisionHistory.Where(r => r.Key.Date == recent))
         {
@@ -165,8 +166,107 @@ public static class UiE2E
                 "the new transmittal lists this issue's drawings, details and recipients");
             File.Copy(transmittal, Path.Combine(_out, "transmittal-after-date-change.pdf"), overwrite: true);
         }
+        NewIssueFlow(window, pm, project, today, moved, contractor);
         window.Close();
     }
+
+    // Someone copies a new issue into the project and the app takes them through it, without Scan.
+    private static void NewIssueFlow(MainWindow window, ProjectManager pm, string project, DateTime today, DateTime previous, DistributionCompany contractor)
+    {
+        var issueDate = today.AddDays(-1);
+        var folderName = Folder(issueDate, "CONSTRUCTION ISSUE 3");
+        var folder = Path.Combine(project, folderName);
+        var title = $"{issueDate:dd/MM/yyyy} CONSTRUCTION ISSUE 3";
+        var banner = (Border)window.FindName("IssueBanner");
+        var action = (Button)window.FindName("IssueBannerAction");
+        string BannerText() => Text(window, "IssueBannerText");
+        bool Shows(string text, string button) => banner.Visibility == Visibility.Visible && BannerText() == text && action.Content?.ToString() == button;
+
+        Check(banner.Visibility == Visibility.Collapsed, "no issue banner while everything on disk is in the register");
+        Drawing(project, folderName, Plan, "C02");
+        Drawing(project, folderName, Detail, "C02");
+        Invoke(window, "RefreshHealthBanner");
+        Pump(1500);
+        Check(Shows($"📂 New issue found: {title} (2 drawings).", "Add to register"), "a new issue folder is spotted without pressing Scan: " + BannerText());
+        Render(window, "main-window-new-issue.jpg", cropBelow: banner);
+        RenderBanner(window, banner, "new-issue-banner.jpg");
+
+        Click(action);
+        Pump(3000);
+        var picked = ((ComboBoxItem)((ComboBox)window.FindName("IssueDateFilter")).SelectedItem).Content?.ToString();
+        Check(picked == issueDate.ToString("dd/MM/yyyy") && ((DataGrid)window.FindName("DocumentGrid")).Items.Count == 2,
+            $"Add to register adds the issue and opens it (Issue Date {picked})");
+        Check(Shows($"✓ {title} is in the register. Next: tick who it went to.", "Set recipients"), "next step is recipients: " + BannerText());
+        var others = RegisterHealth.Check(pm, today).Where(p => p.IssueDate != issueDate).ToList();
+        var healthText = Text(window, "HealthBannerText");
+        Check(!healthText.Contains(issueDate.ToString("dd/MM/yyyy")) && (others.Count != 1 || healthText.Contains(others[0].Message)) &&
+              (others.Count < 2 || healthText.Contains($"{others.Count} register problems")),
+            "the yellow banner doesn't repeat the steps for the issue in hand: " + healthText);
+        RenderBanner(window, banner, "next-step-banner.jpg");
+
+        var batch = OpenBatchEdit(pm, issueDate);
+        Check(BatchDate(batch) == issueDate, "Batch Edit opens on the new issue");
+        Check(Ticked(batch, "DEMO CONTRACTOR LTD") == true && Ticked(batch, "DEMO COUNCIL") == false,
+            "the last issue's recipients are ticked, and only them");
+        Check(Text(batch, "RecipientsHint") == $"Ticked the same as the {previous:dd/MM/yyyy} issue. Untick anyone this one didn't go to.",
+            "Batch Edit says where the ticks came from: " + Text(batch, "RecipientsHint"));
+        Render(batch, "batch-edit-recipients.jpg");
+        batch.Close();
+
+        var older = OpenBatchEdit(pm, previous);
+        Check(BatchDate(older) == previous && Text(older, "RecipientsHint") == "Ticked: who this issue went to." && Ticked(older, "DEMO CONTRACTOR LTD") == true,
+            "Batch Edit opens on an older issue when that's the one picked, with its own recipients");
+        older.Close();
+
+        // What Apply Changes writes for the ticked companies.
+        foreach (var document in pm.Documents)
+        foreach (var key in document.RevisionHistory.Keys.Where(k => k.Date == issueDate).ToList())
+            document.SetCompanyDistributions(new() { contractor.Id }, key);
+        pm.SaveProjectData();
+        Invoke(window, "RefreshHealthBanner");
+        Pump(1500);
+        Check(Shows($"✓ Recipients are set for {title}. Next: save its transmittal.", "Create transmittal"), "next step is the transmittal: " + BannerText());
+
+        // What Create transmittal does, without opening the PDF on the desktop.
+        IssueTransmittal.Create(pm, issueDate, folder);
+        Invoke(window, "RefreshHealthBanner");
+        Pump(1500);
+        Check(Shows($"✓ {title} is done: in the register, recipients set and transmittal saved.", "Open folder"), "the issue is shown as done: " + BannerText());
+        RenderBanner(window, banner, "issue-done-banner.jpg");
+        Click((Button)window.FindName("IssueBannerDismiss"));
+        Invoke(window, "RefreshHealthBanner");
+        Pump(1500);
+        Check(banner.Visibility == Visibility.Collapsed, "✕ puts the banner away");
+
+        // A drawing left out of the issue is copied in later.
+        Drawing(project, folderName, Section, "C02");
+        Invoke(window, "RefreshHealthBanner");
+        Pump(1500);
+        Check(Shows($"📂 1 drawing added to {title} since it was scanned.", "Add to register"), "a late drawing is spotted: " + BannerText());
+        Click(action);
+        Pump(3000);
+        Check(Shows($"✓ {title} is in the register. Next: tick who it went to.", "Set recipients") && ((DataGrid)window.FindName("DocumentGrid")).Items.Count == 3,
+            "the late drawing joins the issue and still needs its recipients: " + BannerText());
+        var again = OpenBatchEdit(pm, issueDate);
+        Check(Text(again, "RecipientsHint") == "Ticked: who this issue went to." && Ticked(again, "DEMO CONTRACTOR LTD") == true,
+            "Batch Edit ticks the issue's own recipients for the late drawing");
+        again.Close();
+    }
+
+    private static BatchEditDialog OpenBatchEdit(ProjectManager pm, DateTime date)
+    {
+        var dialog = new BatchEditDialog(pm, date);
+        OffScreen(dialog, 900, 700);
+        dialog.Show();
+        Pump(600);
+        return dialog;
+    }
+
+    private static DateTime? BatchDate(BatchEditDialog dialog) =>
+        ((ComboBox)dialog.FindName("IssueDateCombo")).SelectedItem is ComboBoxItem { Tag: DateTime date } ? date.Date : null;
+
+    private static bool? Ticked(Window window, string company) =>
+        Descendants<CheckBox>(window).FirstOrDefault(c => c.Content?.ToString() == company)?.IsChecked;
 
     private static string Folder(DateTime date, string name) => $"{date:yyyyMMdd}_{name}";
 
@@ -219,9 +319,11 @@ public static class UiE2E
         (window.Left, window.Top, window.Width, window.Height) = (-32000, -32000, width, height);
     }
 
-    private static void Render(Window window, string name, double? cropHeight = null)
+    private static void Render(Window window, string name, double? cropHeight = null, FrameworkElement? cropBelow = null)
     {
         Pump(200);
+        if (cropBelow != null)
+            cropHeight = cropBelow.TranslatePoint(new Point(0, cropBelow.ActualHeight), (UIElement)window.Content).Y + 8;
         const double scale = 1.5;
         var root = (FrameworkElement)window.Content;
         var (w, h) = (root.ActualWidth, cropHeight ?? root.ActualHeight);
@@ -234,6 +336,30 @@ public static class UiE2E
         encoder.Frames.Add(BitmapFrame.Create(new CroppedBitmap(bitmap, new Int32Rect(0, 0, (int)(w * scale), (int)(h * scale)))));
         using var file = File.Create(Path.Combine(_out, name));
         encoder.Save(file);
+    }
+
+    // The banner alone, from a narrower window so its text is legible at the guide's page width.
+    private static void RenderBanner(Window window, FrameworkElement banner, string name)
+    {
+        var width = window.Width;
+        window.Width = 820;
+        Pump(400);
+        const double scale = 2;
+        var (w, h) = (banner.ActualWidth, banner.ActualHeight);
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, w, h));
+            dc.DrawRectangle(new VisualBrush(banner), null, new Rect(0, 0, w, h));
+        }
+        var bitmap = new RenderTargetBitmap((int)(w * scale), (int)(h * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var encoder = new JpegBitmapEncoder { QualityLevel = 92 };
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using (var file = File.Create(Path.Combine(_out, name)))
+            encoder.Save(file);
+        window.Width = width;
+        Pump(400);
     }
 
     private static string PdfText(string path)

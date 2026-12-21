@@ -66,6 +66,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
         }
     }
 
+    private readonly DispatcherTimer _pendingTimer = new() { Interval = TimeSpan.FromMinutes(1) };
+    private List<PendingIssue> _pending = new();
+    private (DateTime Date, string Folder, DateTime AddedAt)? _issueInProgress;
+    private string? _dismissedIssueBanner;
+    private bool _bannerBusy, _bannerAgain;
+
     public MainWindow()
     {
         using var _perf = PerfLog.Begin("MainWindow.ctor");
@@ -92,6 +98,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
         InitializeDisciplineCombo();
         InitializeOrganizationCombo();
         InitializeRevisionSchemeCombo();
+
+        // Look for new issue folders whenever the user comes back to the app, and every minute.
+        _pendingTimer.Tick += (_, _) => { if (WindowState != WindowState.Minimized) RefreshHealthBanner(); };
+        _pendingTimer.Start();
+        Activated += (_, _) => RefreshHealthBanner();
 
         // Subscribe to ProjectNumber changes to update RegisterNumber
         _project.PropertyChanged += Project_PropertyChanged;
@@ -1248,6 +1259,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
             InitializeDisciplineCombo();
             InitializeRevisionSchemeCombo();
             UpdateRegisterNumber();
+            UpdateIssueDateFilterOptions();
+            UpdateRevisionColumns();
 
             // Clear all filters so user sees everything
             SearchBox.Text = "";
@@ -2050,25 +2063,204 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
         }
     }
 
+    // ponytail: one check at a time over the network share; a request during a check runs once after it.
     private async void RefreshHealthBanner()
+    {
+        if (_bannerBusy)
+        {
+            _bannerAgain = true;
+            return;
+        }
+        _bannerBusy = true;
+        try
+        {
+            do
+            {
+                _bannerAgain = false;
+                await RefreshBannersOnce();
+            } while (_bannerAgain);
+        }
+        finally
+        {
+            _bannerBusy = false;
+        }
+    }
+
+    private async Task RefreshBannersOnce()
     {
         try
         {
-            if (_project.Documents.Count == 0)
+            if (string.IsNullOrEmpty(_project._currentBasePath))
             {
-                HealthBanner.Visibility = Visibility.Collapsed;
+                HealthBanner.Visibility = IssueBanner.Visibility = Visibility.Collapsed;
                 return;
             }
-            var problems = await Task.Run(() => RegisterHealth.Check(_project, DateTime.Today));
+            var inProgress = _issueInProgress;
+            var (problems, pending, step) = await Task.Run(() => (
+                RegisterHealth.Check(_project, DateTime.Today),
+                PendingIssues.Find(_project),
+                inProgress is { } issue ? IssueProgress.Next(_project, issue.Date, issue.Folder, issue.AddedAt) : (IssueStep?)null));
+
+            // The issue banner walks the just-added issue through its steps, so its problems aren't repeated here.
+            problems = problems.Where(p => inProgress is not { } issue || p.IssueDate?.Date != issue.Date ||
+                !string.Equals(p.Folder, issue.Folder, StringComparison.OrdinalIgnoreCase) ||
+                p.Kind is not (RegisterProblemKind.NoRecipients or RegisterProblemKind.NoTransmittal)).ToList();
             HealthBannerText.Text = problems.Count == 1
                 ? $"⚠ 1 register problem: {problems[0].Message}"
                 : $"⚠ {problems.Count} register problems need attention.";
             HealthBanner.Visibility = problems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            _pending = pending;
+            ShowIssueBanner(step);
         }
         catch (Exception ex)
         {
             Log.Warning(ex, "Register health check failed");
         }
+    }
+
+    private enum BannerAction { Add, SetRecipients, CreateTransmittal, OpenFolder }
+
+    private static string Drawings(int count) => count == 1 ? "1 drawing" : $"{count} drawings";
+
+    private void ShowIssueBanner(IssueStep? step)
+    {
+        string text;
+        BannerAction action;
+        if (_pending.Count > 0)
+        {
+            var files = _pending.Sum(p => p.Files.Count);
+            var first = _pending[0];
+            text = _pending.Count > 1
+                ? $"📂 {_pending.Count} issue folders have drawings that aren't in the register yet ({Drawings(files)})."
+                : first.IsNewFolder
+                    ? $"📂 New issue found: {first.Title} ({Drawings(files)})."
+                    : $"📂 {Drawings(files)} added to {first.Title} since it was scanned.";
+            action = BannerAction.Add;
+            IssueBanner.ToolTip = string.Join("\n", _pending.SelectMany(p => p.Files).Take(15).Select(Path.GetFileName))
+                + (files > 15 ? $"\n... and {files - 15} more" : "");
+        }
+        else if (_issueInProgress is { } issue && step is { } next)
+        {
+            var title = PendingIssue.IssueTitle(issue.Folder, issue.Date);
+            (text, action) = next switch
+            {
+                IssueStep.SetRecipients => ($"✓ {title} is in the register. Next: tick who it went to.", BannerAction.SetRecipients),
+                IssueStep.CreateTransmittal => ($"✓ Recipients are set for {title}. Next: save its transmittal.", BannerAction.CreateTransmittal),
+                _ => ($"✓ {title} is done: in the register, recipients set and transmittal saved.", BannerAction.OpenFolder),
+            };
+            IssueBanner.ToolTip = null;
+        }
+        else
+        {
+            IssueBanner.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        IssueBannerText.Text = text;
+        IssueBannerAction.Content = action switch
+        {
+            BannerAction.Add => "Add to register",
+            BannerAction.SetRecipients => "Set recipients",
+            BannerAction.CreateTransmittal => "Create transmittal",
+            _ => "Open folder",
+        };
+        IssueBannerAction.Tag = action;
+        IssueBannerAction.Style = (Style)FindResource(action == BannerAction.OpenFolder ? "SecondaryButton" : "PrimaryButton");
+        IssueBanner.Visibility = text == _dismissedIssueBanner ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void IssueBannerDismiss_Click(object sender, RoutedEventArgs e)
+    {
+        _dismissedIssueBanner = IssueBannerText.Text;
+        if (IssueBannerAction.Tag is BannerAction.OpenFolder)
+            _issueInProgress = null;
+        IssueBanner.Visibility = Visibility.Collapsed;
+    }
+
+    private async void IssueBannerAction_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            switch (IssueBannerAction.Tag)
+            {
+                case BannerAction.Add:
+                    await AddPendingIssuesAsync();
+                    break;
+                case BannerAction.SetRecipients when _issueInProgress is { } issue:
+                    SelectIssueDate(issue.Date);
+                    OpenBatchEdit(issue.Date);
+                    break;
+                case BannerAction.CreateTransmittal when _issueInProgress is { } issue:
+                    SelectIssueDate(issue.Date);
+                    var result = IssueTransmittal.Create(_project, issue.Date, issue.Folder);
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = result.ActualFilePath, UseShellExecute = true });
+                    RefreshHealthBanner();
+                    break;
+                case BannerAction.OpenFolder when _issueInProgress is { } issue:
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = issue.Folder, UseShellExecute = true });
+                    _issueInProgress = null;
+                    IssueBanner.Visibility = Visibility.Collapsed;
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Issue banner action failed");
+            MessageBox.Show(this, ex.Message, "Couldn't finish that", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task AddPendingIssuesAsync()
+    {
+        var pending = _pending.ToList();
+        if (pending.Count == 0)
+            return;
+        IssueBannerAction.IsEnabled = false;
+        IssueBannerText.Text = $"Adding {Drawings(pending.Sum(p => p.Files.Count))} to the register...";
+        try
+        {
+            List<ImportResult> results;
+            using (SuspendDocumentUpdates())
+                results = await Task.Run(() => PendingIssues.Add(_project, pending));
+
+            var newest = pending.OrderByDescending(p => p.Date).First();
+            _issueInProgress = (newest.Date.Date, newest.Folder, DateTime.Now);
+            _pending.Clear();
+            InitializeDisciplineCombo();
+            InitializeOrganizationCombo();
+            InitializeRevisionSchemeCombo();
+            UpdateRegisterNumber();
+            UpdateIssueDateFilterOptions();
+            UpdateRevisionColumns();
+            SelectIssueDate(newest.Date);
+
+            var skipped = results.SelectMany(r => r.SkippedFiles).ToList();
+            if (skipped.Count > 0)
+            {
+                var list = string.Join("\n\n", skipped.Take(20).Select(f => $"  • {f.FileName}\n    Reason: {f.Reason}"));
+                MessageBox.Show(this, $"{skipped.Count} PDF files were not added to the register:\n\n{list}" +
+                    (skipped.Count > 20 ? $"\n\n... and {skipped.Count - 20} more." : ""),
+                    "Import Warning - Skipped Files", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+        finally
+        {
+            IssueBannerAction.IsEnabled = true;
+            RefreshHealthBanner();
+        }
+    }
+
+    private DateTime? SelectedIssueDate() =>
+        IssueDateFilter.SelectedItem is ComboBoxItem item &&
+        DateTime.TryParseExact(item.Content?.ToString(), "dd/MM/yyyy", null, System.Globalization.DateTimeStyles.None, out var date)
+            ? date : null;
+
+    private void SelectIssueDate(DateTime date)
+    {
+        IssueDateFilter.SelectedItem = IssueDateFilter.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(i => i.Content?.ToString() == date.ToString("dd/MM/yyyy")) ?? IssueDateFilter.SelectedItem;
+        FilterDocuments();
     }
 
     private void ReviewProblems_Click(object sender, RoutedEventArgs e)
@@ -2319,7 +2511,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
 
     private void BatchEdit_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new BatchEditDialog(_project);
+        OpenBatchEdit(SelectedIssueDate());
+    }
+
+    private void OpenBatchEdit(DateTime? issueDate)
+    {
+        var dialog = new BatchEditDialog(_project, issueDate);
         dialog.Owner = this;
         if (dialog.ShowDialog() == true)
         {
@@ -2329,6 +2526,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged, IDisposable
             
             // Update issue date filter options
             UpdateIssueDateFilterOptions();
+            RefreshHealthBanner();
         }
     }
 

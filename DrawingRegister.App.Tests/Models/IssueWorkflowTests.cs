@@ -120,6 +120,93 @@ public sealed class IssueWorkflowTests : IDisposable
             p => Assert.True(Directory.Exists(p.FolderPath), $"stale folder {p.FolderPath} still offered by Rescan Folder"));
     }
 
+    [Fact]
+    public void New_issue_folders_and_late_drawings_are_offered_once_then_added()
+    {
+        var project = Path.Combine(_root, "project");
+        var manager = IssuedProject(project, "20260424-CONSTRUCTION ISSUE");
+        Assert.Empty(PendingIssues.Find(manager));
+
+        // Someone copies a new issue into the project, with one badly named file.
+        CreateDrawing(project, "20260427_CONSTRUCTION ISSUE 2", "124379-M+J-V1-XX-DR-S-16-01-C02-FOUNDATION PLAN.pdf");
+        CreateDrawing(project, "20260427_CONSTRUCTION ISSUE 2", "foundation plan markup.pdf");
+        var found = Assert.Single(PendingIssues.Find(manager));
+        Assert.True(found.IsNewFolder);
+        Assert.Equal(Corrected, found.Date);
+        Assert.Equal(2, found.Files.Count);
+        Assert.Equal("27/04/2026 CONSTRUCTION ISSUE 2", found.Title);
+
+        var results = PendingIssues.Add(manager, new[] { found });
+        Assert.Equal("foundation plan markup.pdf", Path.GetFileName(Assert.Single(results.SelectMany(r => r.SkippedFiles)).FilePath));
+        Assert.Empty(PendingIssues.Find(manager));
+        Assert.Equal(new[] { Corrected, Issued }, manager.IssueDates.OrderByDescending(d => d));
+
+        // A drawing left out of the first issue is copied in afterwards.
+        var late = CreateDrawing(project, "20260424-CONSTRUCTION ISSUE", "124379-M+J-V1-XX-DR-S-16-03-C01-DETAILS.pdf");
+        var lateIssue = Assert.Single(PendingIssues.Find(manager));
+        Assert.False(lateIssue.IsNewFolder);
+        Assert.Equal(new[] { late }, lateIssue.Files);
+        PendingIssues.Add(manager, new[] { lateIssue });
+        Assert.Contains(manager.Documents, d => d.RevisionHistory.Any(r => r.Key.Date == Issued && r.Value.FilePath == late));
+        Assert.Empty(PendingIssues.Find(manager));
+
+        // A drawing removed from the register on purpose is not offered back when its folder changes.
+        manager.Documents.Remove(manager.Documents.Single(d => d.DocumentNumber.EndsWith("16-02")));
+        manager.SaveProjectData();
+        IssueTransmittal.Create(manager, Issued, Path.Combine(project, "20260424-CONSTRUCTION ISSUE"));
+        Assert.Empty(PendingIssues.Find(manager));
+
+        // After a restart the badly named file is not offered as new either: its folder hasn't changed.
+        var reopened = new ProjectManager();
+        reopened.ImportDocuments(project);
+        Assert.Empty(PendingIssues.Find(reopened));
+    }
+
+    [Fact]
+    public void A_new_issue_is_walked_through_recipients_then_transmittal()
+    {
+        var project = Path.Combine(_root, "project");
+        var manager = IssuedProject(project, "20260424-CONSTRUCTION ISSUE");
+        var contractor = manager.DistributionManager.Companies.Single();
+        var council = new DistributionCompany { Name = "HIGHLAND COUNCIL", Category = "Council" };
+        manager.DistributionManager.AddCompany(council);
+
+        CreateDrawing(project, "20260427_CONSTRUCTION ISSUE 2", "124379-M+J-V1-XX-DR-S-16-01-C02-FOUNDATION PLAN.pdf");
+        var folder = Path.Combine(project, "20260427_CONSTRUCTION ISSUE 2");
+        var addedAt = DateTime.Now;
+        PendingIssues.Add(manager, PendingIssues.Find(manager));
+
+        // Nothing recorded for the new issue, so the last issue's recipients are suggested, saying from when.
+        Assert.Equal(IssueStep.SetRecipients, IssueProgress.Next(manager, Corrected, folder, addedAt));
+        var (suggested, copiedFrom) = IssueRecipients.Suggest(manager, Corrected);
+        Assert.Equal(new[] { contractor.Id }, suggested);
+        Assert.Equal(Issued, copiedFrom);
+        // The earlier issue keeps its own recipients.
+        var (own, ownCopiedFrom) = IssueRecipients.Suggest(manager, Issued);
+        Assert.Equal(new[] { contractor.Id }, own);
+        Assert.Null(ownCopiedFrom);
+        Assert.Empty(IssueRecipients.Suggest(manager, new DateTime(2026, 1, 1)).CompanyIds);
+
+        foreach (var document in manager.Documents.Where(d => d.RevisionHistory.Keys.Any(k => k.Date == Corrected)))
+            document.SetCompanyDistributions(new() { contractor.Id, council.Id }, Corrected);
+        Assert.Equal(IssueStep.CreateTransmittal, IssueProgress.Next(manager, Corrected, folder, addedAt));
+        Assert.Equal(new[] { contractor.Id, council.Id }, IssueRecipients.Suggest(manager, Corrected).CompanyIds);
+
+        var transmittal = IssueTransmittal.Create(manager, Corrected, folder);
+        Assert.Equal(IssueStep.Done, IssueProgress.Next(manager, Corrected, folder, addedAt));
+        Assert.Contains("COUNCIL: HIGHLAND COUNCIL", PdfText(transmittal.ActualFilePath));
+
+        // A drawing added to an issue after its transmittal makes that transmittal out of date.
+        File.SetLastWriteTime(transmittal.ActualFilePath, DateTime.Now.AddHours(-1));
+        CreateDrawing(project, "20260427_CONSTRUCTION ISSUE 2", "124379-M+J-V1-XX-DR-S-16-02-C02-SECTION.pdf");
+        var lateAddedAt = DateTime.Now;
+        PendingIssues.Add(manager, PendingIssues.Find(manager));
+        Assert.Equal(IssueStep.SetRecipients, IssueProgress.Next(manager, Corrected, folder, lateAddedAt));
+        foreach (var document in manager.Documents.Where(d => d.RevisionHistory.Keys.Any(k => k.Date == Corrected)))
+            document.SetCompanyDistributions(IssueRecipients.Suggest(manager, Corrected).CompanyIds.ToList(), Corrected);
+        Assert.Equal(IssueStep.CreateTransmittal, IssueProgress.Next(manager, Corrected, folder, lateAddedAt));
+    }
+
     private ProjectManager IssuedProject(string project, string issueFolder)
     {
         CreateProject(project);

@@ -130,7 +130,7 @@
                         </Grid.RowDefinitions>
 
                         <TextBlock Grid.Row="0" Text="Distribution" Style="{StaticResource HeadingSmall}" Margin="0,0,0,4"/>
-                        <TextBlock Grid.Row="1" Text="Select companies:" FontSize="11"
+                        <TextBlock Grid.Row="1" x:Name="RecipientsHint" Text="Tick the companies this issue went to." FontSize="11" TextWrapping="Wrap"
                                    Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
 
                         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">

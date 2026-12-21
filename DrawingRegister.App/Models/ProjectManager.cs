@@ -427,6 +427,9 @@ public class ProjectManager : INotifyPropertyChanged
             return importResult;
         }
 
+        // Taken before listing files, so a drawing copied in while this scan runs still looks new afterwards.
+        var folderTimes = dateDirectories.ToDictionary(dir => dir, Directory.GetLastWriteTime, StringComparer.OrdinalIgnoreCase);
+
         // Only get PDF files from date directories (including any subdirectories within them)
         var pdfFiles = dateDirectories
             .SelectMany(dir => Directory.GetFiles(dir, "*.pdf", SearchOption.AllDirectories))
@@ -762,7 +765,6 @@ public class ProjectManager : INotifyPropertyChanged
         // After processing, update storage with processed directories
         foreach (var dir in dateDirectories)
         {
-            var dirInfo = new DirectoryInfo(dir);
             var existingProject = _currentStorage?.Projects.FirstOrDefault(p => p.FolderPath == dir);
             
             if (existingProject == null)
@@ -770,12 +772,12 @@ public class ProjectManager : INotifyPropertyChanged
                 _currentStorage?.Projects.Add(new DrawingProject
                 {
                     FolderPath = dir,
-                    LastModified = dirInfo.LastWriteTime
+                    LastModified = folderTimes[dir]
                 });
             }
             else
             {
-                existingProject.LastModified = dirInfo.LastWriteTime;
+                existingProject.LastModified = folderTimes[dir];
             }
         }
 
@@ -946,6 +948,16 @@ public class ProjectManager : INotifyPropertyChanged
     // Transmittals and registers this app exports into issue folders.
     private static readonly Regex GeneratedReportName = new(
         @"^(Transmittal|Register|DrawingRegister)[_\s]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public static bool IsGeneratedReport(string path) => GeneratedReportName.IsMatch(Path.GetFileName(path));
+
+    // Same rule as the scan: the first eight-digit run in the folder name, read as yyyyMMdd.
+    public static bool TryGetIssueFolderDate(string folder, out DateTime date)
+    {
+        date = default;
+        var match = Regex.Match(Path.GetFileName(folder), @"(\d{8})");
+        return match.Success && DateTime.TryParseExact(match.Value, "yyyyMMdd", null, System.Globalization.DateTimeStyles.None, out date);
+    }
 
         private static bool TryGetProjectNumberFromFileName(string fileName, out string projectNumber)
     {
