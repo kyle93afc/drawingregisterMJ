@@ -12,6 +12,8 @@ xnotes/
 docs/*
 !docs/agents/
 !docs/agents/*.md
+!docs/user-guide/
+docs/user-guide/node_modules/
 
 # Windows Zone.Identifier metadata streams
 *Zone.Identifier

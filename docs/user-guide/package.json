@@ -1,0 +1,11 @@
+{
+  "name": "drawing-register-user-guide",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build-user-guide.mjs"
+  },
+  "dependencies": {
+    "docx": "9.5.1"
+  }
+}

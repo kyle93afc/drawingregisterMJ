@@ -159,6 +159,7 @@ Run through this top to bottom — do not skip steps, do not reorder.
 - [ ] Check `git status --short` and make sure unrelated untracked files are not accidentally included in the release commits
 - [ ] Edit `DrawingRegister.App.csproj` — `<Version>`, `<AssemblyVersion>`, `<FileVersion>`
 - [ ] Edit `MainWindow.xaml` — `Title="DOCUMENT AND DRAWING REGISTER vX.Y.Z ..."`
+- [ ] Run `dotnet test`. `UserGuideVersionTests` fails on a new minor/major version until the user docs are checked: if anything users see changed, update the Word user guide (`docs/user-guide/`, new revision), the START HERE page and affected tutorial videos (`C:\ClaudeCode\drawingregister-tutorials`), then set `docs/user-guide/documented-version.txt` to the new `X.Y`
 - [ ] Commit the feature/fix work separately if useful, then commit the version bump in its own `release:` commit
 - [ ] `git commit` the bump with a `release: vX.Y.Z - ...` message
 - [ ] Push `working-version` before `vpk upload` so the remote tag points at a commit that already exists on GitHub
