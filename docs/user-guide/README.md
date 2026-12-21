@@ -17,7 +17,7 @@ Generator for the end-user guide `MJGEN-M+J-00-XX-PC-Z-00-02 DRAWING REGISTER US
    cd docs\user-guide
    npm install
    node build-user-guide.mjs              # or: node build-user-guide.mjs <outputDir>
-   .\export-pdf.ps1 "$env:OneDriveCommercial\MJGEN-M+J-00-XX-PC-Z-00-02 DRAWING REGISTER USER GUIDE revC.docx"
+   .\export-pdf.ps1 "$env:OneDriveCommercial\MJGEN-M+J-00-XX-PC-Z-00-02 DRAWING REGISTER USER GUIDE revD.docx"
    ```
 
 4. Set `documented-version.txt` to the new `major.minor`.

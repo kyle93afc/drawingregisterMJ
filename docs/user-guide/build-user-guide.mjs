@@ -24,11 +24,11 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 const META = {
   number: "MJGEN-M+J-00-XX-PC-Z-00-02",
-  revision: "C",
+  revision: "D",
   title: "Document and Drawing Register",
   fileTitle: "DRAWING REGISTER USER GUIDE",
-  appVersion: "1.7.1",
-  appReleased: "3 November 2026",
+  appVersion: "1.8.0",
+  appReleased: "21 December 2026",
   summary:
     "A Windows desktop application used by Macleod + Jordan and DCF to build the drawing register for a project " +
     "directly from the issued PDF folders, record every issue and its recipients, and produce transmittals, " +
@@ -40,6 +40,7 @@ const REVISIONS = [
   ["A", "", "Issued for use", "KG", ""],
   ["B", "16.09.26", "Rewritten for application v1.5.1. Covers folder scan and rescan, revision schemes, Batch Edit distribution, Register / Transmittal / DocReg reports, CSV and Collect Latest PDFs, Check Prints, CMap project picker, DCF company support, automatic updates.", "KG", ""],
   ["C", "18.11.26", "Updated for app v1.7.1", "KG", ""],
+  ["D", "21.12.26", "Updated for app v1.8.0: Change date, the register problems banner and Review and fix, Register in the Report box, renamed issue folders followed by Scan.", "KG", ""],
 ];
 
 const CONTENT = [
@@ -50,7 +51,7 @@ const CONTENT = [
   { p: "It replaces the hand-maintained Excel register. The register data lives in small JSON files inside the project folder itself, so anyone with access to the project folder sees the same register." },
   { h2: "1.2 What it is not" },
   { bullets: [
-    "It never renames, moves or deletes your issued PDFs when it scans. Files are only touched when you ask: Edit Document with its rename box ticked (section 6.2), and Collect Latest PDFs, which copies.",
+    "It never renames, moves or deletes your issued PDFs when it scans. Files are only touched when you ask: Edit Document with its rename box ticked (section 6.2), Change date, which renames the issue folder (section 6.8), and Collect Latest PDFs, which copies.",
     "It does not email anything. Transmittals are saved as PDF for you to send.",
     "It does not replace the Check Print stamps in Bluebeam. The Check Prints window reads those stamps and reports on them.",
   ] },
@@ -90,7 +91,8 @@ const CONTENT = [
     "**Scan PDF Folder** once per project, pointing at the folder that holds the dated issue folders. The register is built and saved.",
     "For each new issue: create a dated folder, copy the PDFs in, then press **Scan PDF Folder** and choose the same register folder again. Only folders it has not seen before are read, and the new issue appears as a new column.",
     "Pick the new date in **Issue Date**, open **Batch Edit** and set the purpose, method, issued-by initials and the distribution companies.",
-    "With the date still selected, press **PDF Report** to save the transmittal.",
+    "With the date still selected and Report on Transmittal, press **PDF Report**. The Save dialog opens in the issue folder; save the transmittal there.",
+    "If a yellow banner says the register has problems, press **Review and fix** (section 6.7).",
   ] },
   { note: ["Data is saved as you go", "Almost every action writes the register files immediately. Save Project exists as a safety net; you do not have to press it before closing."] },
 
@@ -122,7 +124,7 @@ const CONTENT = [
     ["File", "Save Project", "Writes project_data.json, project_info.json and distribution_list.json. Normally unnecessary."],
     ["Edit", "Distribution", "Manage the master list of distribution companies for this project (section 7.4). Does not attach anyone to an issue."],
     ["Edit", "Batch Edit", "Set purpose, method, issued-by and distribution for every document on an issue date (section 7.2)."],
-    ["Export", "PDF Report", "Register or Transmittal as PDF, depending on the Issue Date selection; with Report on DocReg it opens the DocReg folder window (section 8)."],
+    ["Export", "PDF Report", "The report chosen in the Report box: the transmittal for the selected Issue Date, or the whole register. With Report on DocReg it opens the DocReg folder window (section 8)."],
     ["Export", "Export CSV", "The currently visible grid as CSV for Excel (section 8.3)."],
     ["Export", "Collect Latest PDFs", "Copies the latest PDF of every visible document into a new dated folder (section 8.4)."],
     ["View", "Refresh", "Re-reads the current project folder and clears all filters (section 6.1)."],
@@ -133,8 +135,9 @@ const CONTENT = [
   ] } },
   { h2: "3.4 Filter strip" },
   { table: { widths: [2000, 7026], head: ["Control", "What it does"], rows: [
-    ["Report", "Transmittal or DocReg. Transmittal covers both the transmittal and the full register (section 8.1). Choosing DocReg shows a **DocReg folder...** button and switches Scan PDF Folder and PDF Report to the DocReg folder window (section 8.2). Set it back to Transmittal for normal work."],
-    ["Issue Date", "All Dates, or one issue date. Choosing a date filters the grid to that issue, pre-fills Purpose, Method and Issued By from that issue, enables View Distribution, and shows the recipients under the strip."],
+    ["Report", "Transmittal, Register or DocReg. Transmittal prints one issue, so pick its Issue Date first; Register prints every document (section 8.1). Choosing DocReg shows a **DocReg folder...** button and switches Scan PDF Folder and PDF Report to the DocReg folder window (section 8.2). Set it back to Transmittal for normal work."],
+    ["Issue Date", "All Dates, or one issue date. Choosing a date filters the grid to that issue, pre-fills Purpose, Method and Issued By from that issue, enables View Distribution and **Change date...**, and shows the recipients under the strip."],
+    ["Change date...", "Beside Issue Date. Moves the selected issue to another date and renames its folder to match (section 6.8). Greyed out while Issue Date is on All Dates."],
     ["Subfolder", "Appears only when two folders share the same date. Lets you separate them."],
     ["Purpose", "All, S - Concept Issue, P - Planning Issue, T - Warrant / Tender, C - Construction Issue, A - Approval, I - Information, W - Warrant. The letter badges S P T C A I W light up to show the active purpose."],
     ["Method", "All, E - Email, S - SharePoint, P - Post, H - Hand. Badges E S P H show the active method."],
@@ -185,6 +188,7 @@ const CONTENT = [
   { p: "The register folder varies between projects. On most engineering jobs it is the PDF folder under 03 - OUTGOING or 02 - OUTGOING; older jobs sometimes have a further 01-DRAWING ISSUES level. The rule is simple: scan the folder that directly contains the dated folders." },
   { note: ["Date folders must contain YYYYMMDD", "The scan looks for eight consecutive digits anywhere in the folder name and reads them as year, month, day. 20260424, 20260424_Tender Issue and 20260424 - Warrant all work. 2026-04-24, 24-04-2026 and 24 April 2026 all fail and the folder is skipped."] },
   { p: "You can save transmittals and registers from this application into the issue folder beside the drawings. The scan ignores any PDF whose name starts with Transmittal, Register or DrawingRegister followed by an underscore or space, so they never appear as documents." },
+  { note: ["Renaming an issue folder", "If you rename a dated folder in Explorer, for example to correct its date or a typo, press Scan PDF Folder and choose the same register folder. The issue moves to the new name and date and keeps its purpose, method, issued-by and recipients. Change date (section 6.8) does the same from inside the application."] },
   { h2: "4.2 First scan" },
   { steps: [
     "Press **Scan PDF Folder** (Report must be on Transmittal). The folder picker opens at the current project, else the last folder you used, else the default projects folder from Defaults.",
@@ -294,7 +298,7 @@ const CONTENT = [
     ["You added or replaced a PDF inside a folder that was already scanned", "Rescan Folder", "Pick the folder from the list. Only that folder is re-read and anything new is added to the existing history; nothing already recorded is removed."],
     ["You want to clear every filter and reload the current register", "Refresh", "Re-reads the current project folder, then clears the search and all filters."],
   ] } },
-  { note: ["Version 1.7.1: use Scan PDF Folder for a new issue, not Refresh", "In version 1.7.1, Refresh can save a new issue without showing its date column or adding it to the Issue Date list, typically when the new folder only revises drawings already in the register. Use Scan PDF Folder and choose the same register folder instead. If you have already pressed Refresh, nothing is lost: press Scan PDF Folder (or close and reopen the project) and the date appears."] },
+  { note: ["Use Scan PDF Folder for a new issue, not Refresh", "Refresh can save a new issue without showing its date column or adding it to the Issue Date list, typically when the new folder only revises drawings already in the register. Use Scan PDF Folder and choose the same register folder instead. If you have already pressed Refresh, nothing is lost: press Scan PDF Folder (or close and reopen the project) and the date appears."] },
   { note: ["New drawing not showing?", "The most common cause is that the drawing was dropped into a folder that had already been scanned. Scan PDF Folder skips such folders on purpose. Use Rescan Folder and choose that folder."] },
   { h2: "6.2 Editing a document" },
   { p: "Right-click a row and choose Edit Document, or press F2. You can change Document No, Description, Package, Type and Size. The box **Update source file name to match** is ticked by default; when you change the number or description it renames the latest PDF on disk to Number_DESCRIPTION.pdf, and the File Name Preview shows the new name." },
@@ -313,6 +317,29 @@ const CONTENT = [
   { h2: "6.6 Opening PDFs" },
   { p: "Double-click a row to open the latest PDF in your default viewer. Click a timeline card to open that specific revision. Use Preview for a quick look without leaving the register." },
 
+  { h2: "6.7 Register problems: Review and fix" },
+  { p: "After every scan the register is checked for the problems that most often need a hand. If any are found a yellow banner appears under the filter strip. Press **Review and fix** to see them. Where the application can put a problem right there is a button beside it; otherwise the message says what to do." },
+  { img: ["banner.jpg", "The banner shown when the register has problems.", 1] },
+  { img: ["problems.jpg", "Review and fix: fix buttons where the application can put it right, instructions where it cannot.", 0.75] },
+  { table: { widths: [2600, 1900, 4526], head: ["Problem", "Button", "What to do"], rows: [
+    ["Drawings listed twice, the extra entries pointing at a folder that no longer exists", "Remove duplicates", "Usually left by an issue folder renamed in Explorer before version 1.8. The button removes the dead entries and keeps the ones for the folder that exists."],
+    ["Drawings that can't be found", "None", "The PDFs were moved, deleted or their folder renamed back. Put them back and press Refresh. If they were never issued, use Remove Entry."],
+    ["An issue from the last 30 days with no recipients", "None", "Pick that Issue Date and tick the recipients in Batch Edit (section 7.2)."],
+    ["An issue from the last 30 days with no transmittal in its folder", "Create transmittal", "Saves the transmittal in the issue folder, using the purpose, method, issued-by and recipients recorded for that issue. A transmittal dated before the issue, left over from a date change, does not count."],
+  ] } },
+  { p: "Issues older than 30 days are not checked for recipients or transmittals, so older projects are not flagged for issues that predate the application." },
+  { h2: "6.8 Changing an issue date" },
+  { p: "Use this when drawings were issued on a different day from the one the folder says, for example when an issue prepared on the 18th went out on the 21st." },
+  { steps: [
+    "Pick the issue in **Issue Date**. If two folders share the date, pick the folder in Subfolder too.",
+    "Press **Change date...** beside Issue Date.",
+    "Choose the new date. The window shows each folder that will be renamed, old name to new name.",
+    "Close any drawings you have open from that folder, then press **Change date**.",
+    "When asked, choose **Yes** to create the transmittal for the new date. It is saved in the renamed folder and opens.",
+  ] },
+  { img: ["change-date.jpg", "Change Issue Date, showing the folder rename before anything changes.", 0.62] },
+  { p: "The issue keeps its purpose, method, issued-by and recipients. Nothing is renamed if a folder with the new name already exists or a file in the folder is open; the message says which. A transmittal saved for the old date stays in the folder, and the problems banner asks for a new one until it is created." },
+
   // ------------------------------------------------------------------ 7
   { h1: "7. Issuing Documents and Distribution" },
   { h2: "7.1 Issue workflow" },
@@ -323,7 +350,8 @@ const CONTENT = [
     "**Select the date** in Issue Date. The grid now shows only that issue.",
     "**Press Batch Edit** and set Purpose, Method, Issued By and tick the distribution companies (7.2). Apply Changes.",
     "**Check the recipients** with View Distribution or the Distribution summary under the filter strip.",
-    "**Press PDF Report** with Report set to Transmittal and the date still selected. Save the PDF into the issue folder; the next scan ignores it.",
+    "**Press PDF Report** with Report set to Transmittal and the date still selected. The Save dialog opens in the issue folder; save the PDF there. The next scan ignores it.",
+    "**Issued on a different day?** Use Change date (section 6.8) rather than renaming the folder by hand.",
   ] },
   { h2: "7.2 Batch Edit" },
   { p: "Batch Edit Drawing Properties is the one place where recipients are attached to an issue. It opens on the date selected in the filter strip." },
@@ -346,12 +374,12 @@ const CONTENT = [
   // ------------------------------------------------------------------ 8
   { h1: "8. Reports and Exports" },
   { h2: "8.1 PDF Report: Register and Transmittal" },
-  { p: "With Report on Transmittal, PDF Report produces one of two reports depending on the Issue Date filter." },
+  { p: "PDF Report produces the report chosen in the Report box." },
   { table: { widths: [1500, 2000, 2826, 2700], head: ["Report", "How to get it", "Contents", "Suggested filename"], rows: [
-    ["Register", "Issue Date on All Dates", "Every document in the project with its latest live revision and date. On-screen filters are ignored.", "Register_{RegNo}_{YYYYMMDD}.pdf"],
-    ["Transmittal", "A specific Issue Date selected", "The documents in that issue, with the issue block: transmittal number, date, distribution, purpose, method, issued by.", "Transmittal_{RegNo}_{YYYYMMDD}.pdf"],
+    ["Register", "Report on Register", "Every document in the project with its latest live revision and date. On-screen filters are ignored.", "Register_{RegNo}_{YYYYMMDD}.pdf"],
+    ["Transmittal", "Report on Transmittal and an Issue Date selected", "The documents in that issue, with the issue block: transmittal number, date, distribution, purpose, method, issued by.", "Transmittal_{RegNo}_{YYYYMMDD}.pdf"],
   ] } },
-  { p: "Both are A4 landscape with the company logo and colours. The date printed is today's date. The transmittal number is generated as RegNo-TyyMMdd. If no recipients are recorded for the issue you are warned and asked whether to create the transmittal anyway; normally answer No and set the distribution in Batch Edit first. You choose where to save; the PDF opens when saved. If the target file is open in another program the report is saved with (1) appended instead." },
+  { p: "Both are A4 landscape with the company logo and colours. The register is dated today. The transmittal is dated with the issue date, whenever you print it, and its number is RegNo-TyyMMdd from that date. With Report on Transmittal and Issue Date on All Dates, PDF Report asks you to pick the issue instead of printing anything. If no recipients are recorded for the issue you are warned and asked whether to create the transmittal anyway; normally answer No and set the distribution in Batch Edit first. You choose where to save; for a transmittal the Save dialog opens in the issue folder. The PDF opens when saved. If the target file is open in another program the report is saved with (1) appended instead." },
   { img: ["transmittal.jpg", "A transmittal: issue block with distribution, purpose, method and issuer, then the documents in the issue.", 0.62] },
   { h2: "8.2 SER DocReg (DocReg folder window)" },
   { p: "The SER Document Register is built from one folder of PDFs, normally the folder holding the warrant set, and can list architect and other external drawings next to our own. It does not use the grid." },
@@ -437,7 +465,7 @@ const CONTENT = [
   { p: "A daily log is kept for seven days in the logs folder above. It records scans, timings and any errors with their stack trace. Attach the day's log when reporting a problem." },
   { h2: "11.4 Common questions" },
   { table: { widths: [3000, 6026], head: ["Problem", "Cause and fix"], rows: [
-    ["A new issue's date column is missing after Refresh", "A known issue in 1.7.1 (section 6.1). Press Scan PDF Folder and choose the same register folder."],
+    ["A new issue's date column is missing after Refresh", "A known issue (section 6.1). Press Scan PDF Folder and choose the same register folder."],
     ["A new drawing is not in the register", "It is in a folder that was already scanned: use Rescan Folder on that folder. If the folder is new, press Scan PDF Folder. If the folder name has no YYYYMMDD date, rename it. Check the Import Warning for files that were skipped."],
     ["Nothing to scan: no valid new date folders found", "You selected an individual issue folder, or the folder names have no eight-digit date. Select the parent folder that contains the dated folders."],
     ["Scan PDF Folder opened the DocReg folder window", "Report is set to DocReg. Set Report back to Transmittal and scan again."],
@@ -447,9 +475,13 @@ const CONTENT = [
     ["Two issues on the same day are mixed", "Keep them in two folders. The Subfolder dropdown appears when a date has more than one folder and lets you separate them, including on the transmittal."],
     ["Purpose or method did not change after Save Issue Details", "That button saves initials only. Use Batch Edit."],
     ["Recipients missing from the transmittal, or a No recipients selected warning", "Distribution is set per date in Batch Edit. Select the date, open Batch Edit, tick the companies, keep at least one property ticked, Apply Changes."],
-    ["The PDF Report gave me a register, not a transmittal", "Issue Date was on All Dates. Select the issue date first."],
+    ["The PDF Report gave me a register, not a transmittal", "Report was on Register. Set Report to Transmittal and pick the Issue Date."],
+    ["PDF Report says Choose the issue", "Report is on Transmittal and Issue Date is on All Dates. Pick the issue's date, or set Report to Register for the whole register."],
+    ["The drawings went out on a different day from the folder date", "Pick the issue and use Change date (section 6.8). It renames the folder, moves the issue and makes the new transmittal."],
+    ["A drawing appears twice on the same date after a folder was renamed", "Press Review and fix and choose Remove duplicates (section 6.7)."],
+    ["A yellow banner says the register has problems", "Press Review and fix (section 6.7). Each problem has a button or says what to do."],
     ["Preview says WebView2 Runtime Required", "Install the Microsoft Edge WebView2 Runtime from the link shown, or double-click to open PDFs externally."],
-    ["FILE NOT FOUND in the preview or on double-click", "The PDF has been moved or renamed outside the register. Put it back, or Rescan Folder so the register learns the new name."],
+    ["FILE NOT FOUND in the preview or on double-click", "The PDF has been moved or renamed outside the register. Put it back, or Rescan Folder so the register learns the new name. If its whole folder was renamed, Scan PDF Folder picks the issue up under the new name."],
     ["My project is not in the CMap list", "Type the number and name by hand; both boxes are free text. New jobs reach the list within about an hour. Off the network the picker shows nothing."],
     ["Bluebeam did not open from Check Prints", "Revu was not found. Make Revu the default PDF application, or check it is installed under Program Files\\Bluebeam Software."],
     ["Update keeps asking again", "See 11.1. Close Bluebeam and PDF viewers, then accept the update."],
