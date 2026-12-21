@@ -17,7 +17,12 @@ public enum RegisterProblemKind
 public sealed record RegisterProblem(RegisterProblemKind Kind, string Message, DateTime? IssueDate, string Folder)
 {
     public bool CanFix => RegisterHealth.CanFix(this);
-    public string FixLabel => Kind == RegisterProblemKind.DeadDuplicate ? "Remove duplicates" : "Create transmittal";
+    public string FixLabel => Kind switch
+    {
+        RegisterProblemKind.DeadDuplicate => "Remove duplicates",
+        RegisterProblemKind.NoTransmittal => "Create transmittal",
+        _ => string.Empty
+    };
 }
 
 // Problems people used to ask for help with, found before they ask.
@@ -58,7 +63,7 @@ public static class RegisterHealth
             var name = Path.GetFileName(issue.Key.Folder);
             if (!issue.Any(e => e.Document.DistributionCompanyIds.TryGetValue(issue.Key.Date, out var ids) && ids.Count > 0))
                 problems.Add(new RegisterProblem(RegisterProblemKind.NoRecipients,
-                    $"{issue.Key.Date:dd/MM/yyyy} '{name}': no recipients are ticked. Pick this Issue Date, then use Distribution.",
+                    $"{issue.Key.Date:dd/MM/yyyy} '{name}': no recipients are ticked. Pick this Issue Date, then tick them in Batch Edit.",
                     issue.Key.Date, issue.Key.Folder));
             if (!IssueTransmittal.HasTransmittal(issue.Key.Folder, issue.Key.Date))
                 problems.Add(new RegisterProblem(RegisterProblemKind.NoTransmittal,

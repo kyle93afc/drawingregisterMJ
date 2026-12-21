@@ -72,7 +72,7 @@ XAML edits and most C# edits are picked up by Hot Reload without a rebuild. Chan
 - Highly prefer E2E tests as the sole testing mechanism. Use them to verify complex features work. At the end of E2E tests, produce a verifiable and repeatable artifact.
 - If you must test a system in isolation, first write down all the ways it could fail, then write the code.
 - Before retaining an isolated test, identify a credible failure that the existing E2E or file/PDF boundary tests would miss. Delete duplicated assertions and tests that only preserve unused APIs or restate constants without an independent product contract.
-- There is no integration-test harness for the WPF UI itself — manual verification by the user covers UI behavior.
+- UI check: `dotnet run --project tools/UiE2E -c Release -- <outputFolder>` drives the real main window and dialogs against a demo project, off-screen and never activated, so it is safe to run while the user works. It prints PASS/FAIL per check, exits with the failure count, and leaves screenshots (`banner.jpg`, `problems.jpg`, `change-date.jpg` are the user guide's) and the transmittals it made. It cannot click through message boxes; the user still checks those by hand.
 
 ## 6. Release process (critical — read carefully)
 
